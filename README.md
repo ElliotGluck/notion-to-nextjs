@@ -4,23 +4,27 @@ A build script that turns Notion databases into static Next.js pages. Write in N
 
 No dynamic routes. No `generateStaticParams`. No runtime data fetching. Just files.
 
+Works with any Next.js deployment. Optimized for Cloudflare Workers via [OpenNext](https://opennext.js.org/cloudflare).
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ElliotGluck/notion-to-nextjs)
+
 ## How it works
 
 ```
 Notion databases
-      ↓  scripts/fetch-notion.ts
+      ↓  scripts/fetch-notion.ts (prebuild hook)
 app/blog/<slug>/page.mdx          ← file-based routes
 app/portfolio/<slug>/page.mdx
 content/blog/_index.json           ← manifests for listing pages
 content/portfolio/_index.json
 public/media/*                     ← downloaded images
       ↓  next build
-Static HTML
+Your site
 ```
 
-The script runs before `next build` (via npm `prebuild` hook). It queries your Notion databases, converts each published page to MDX using [notion-to-md v4](https://notionconvert.com/docs/v4/), and writes the output as file-based routes that Next.js picks up automatically.
+The script runs before `next build` via the npm `prebuild` hook. It queries your Notion databases, converts each published page to MDX using [notion-to-md v4](https://notionconvert.com/docs/v4/), and writes the output as file-based routes that Next.js picks up automatically.
 
-Each generated `page.mdx` exports its metadata as a JS object and wraps content in a layout component:
+Each generated `page.mdx` exports metadata as JS and wraps content in a layout component:
 
 ```mdx
 import { BlogPostLayout } from "@/components/blog-post-layout"
@@ -54,7 +58,7 @@ npm install notion-to-md@alpha @notionhq/client dotenv
 npm install -D tsx
 ```
 
-Your project also needs `@next/mdx` and `@mdx-js/loader` configured. If you created your project with `create-next-app`, add:
+Your project also needs `@next/mdx` configured:
 
 ```bash
 npm install @next/mdx @mdx-js/mdx @mdx-js/react @mdx-js/loader
@@ -69,8 +73,6 @@ import type { NextConfig } from "next";
 import createMDX from "@next/mdx";
 
 const nextConfig: NextConfig = {
-  output: "export",                                    // optional: for static hosting
-  images: { unoptimized: true },                       // required if using output: "export"
   pageExtensions: ["js", "jsx", "ts", "tsx", "md", "mdx"],
 };
 
@@ -119,7 +121,7 @@ Create two databases with these exact property names (case-sensitive):
 
 > **Important:** Status must be a `status` type property, not `select`. They look the same in Notion's UI but have different API types. Using `select` will cause a filter type mismatch error.
 
-Then share both databases with your integration (click ··· → Connections → your integration name).
+Share both databases with your integration (click ··· → Connections → your integration name).
 
 ### 5. Configure environment variables
 
@@ -137,7 +139,7 @@ https://notion.so/workspace/abc123def456?v=...
 
 ### 6. Copy the script
 
-Copy `scripts/fetch-notion.ts` into your project.
+Copy `scripts/fetch-notion.ts` into your project's `scripts/` directory.
 
 ### 7. Create layout components
 
@@ -146,35 +148,11 @@ The generated MDX pages import layout components to wrap content. See `examples/
 The blog layout receives `{ post, children }` where `post` matches `BlogPostMeta`.
 The case study layout receives `{ caseStudy, children }` where `caseStudy` matches `CaseStudyMeta`.
 
-### 8. Add force-static layouts
-
-Create layout files that tell Next.js to statically generate all child routes:
-
-```tsx
-// app/blog/layout.tsx
-export const dynamic = "force-static";
-export const dynamicParams = false;
-
-export default function BlogLayout({ children }: { children: React.ReactNode }) {
-  return children;
-}
-```
-
-```tsx
-// app/portfolio/layout.tsx
-export const dynamic = "force-static";
-export const dynamicParams = false;
-
-export default function PortfolioLayout({ children }: { children: React.ReactNode }) {
-  return children;
-}
-```
-
-### 9. Add TypeScript declarations for manifests
+### 8. Add TypeScript declarations for manifests
 
 If your listing pages import the JSON manifests directly (recommended for client components), add type declarations so TypeScript knows the shape. See `examples/content/types.d.ts`.
 
-### 10. Update package.json scripts
+### 9. Update package.json scripts
 
 ```json
 {
@@ -189,10 +167,9 @@ If your listing pages import the JSON manifests directly (recommended for client
 
 The `prebuild` hook runs automatically before `npm run build`.
 
-### 11. Add generated files to .gitignore
+### 10. Add generated files to .gitignore
 
 ```gitignore
-# Generated Notion content
 app/portfolio/*/page.mdx
 app/blog/*/page.mdx
 content/portfolio/_index.json
@@ -210,12 +187,11 @@ npm run fetch-content
 npm run build
 ```
 
-## Using the manifests in listing pages
+## Using manifests in listing pages
 
 The script writes JSON manifests that listing pages can import directly:
 
 ```tsx
-// app/blog/page.tsx
 import posts from "@/content/blog/_index.json";
 
 export default function BlogPage() {
@@ -232,11 +208,11 @@ export default function BlogPage() {
 }
 ```
 
-This works in both server and client components because JSON imports resolve at build time through the bundler.
+Works in both server and client components — JSON imports resolve at build time through the bundler.
 
 ## Customizing
 
-This script is meant to be forked and modified. Common changes:
+This script is meant to be forked and modified.
 
 **Different Notion schema:** Edit the property names in `getTitle()`, `getRichText()`, etc. calls inside `main()`. Add new extractors if you have property types not covered (e.g., `url`, `number`, `formula`).
 
@@ -260,15 +236,80 @@ If Notion is unreachable during a build, the script logs a warning and exits wit
 
 ## Deployment
 
-Works with any static hosting. Set `NOTION_TOKEN`, `NOTION_PORTFOLIO_DB_ID`, and `NOTION_BLOG_DB_ID` as environment variables in your hosting provider's settings.
+### Cloudflare Workers (recommended)
 
-**Cloudflare Pages:** Build command `npm run build`, output directory `out`.
+Deploy your Next.js site to Cloudflare Workers using [@opennextjs/cloudflare](https://opennext.js.org/cloudflare). Pages are statically prerendered (SSG) by default, with the option to add SSR, ISR, server actions, or middleware later.
 
-**Vercel:** Works out of the box. Remove `output: "export"` if you want server features.
+1. Install OpenNext:
 
-**Netlify:** Build command `npm run build`, publish directory `out`.
+```bash
+npm install @opennextjs/cloudflare
+```
 
-To auto-rebuild when Notion content changes, set up a webhook that triggers a deploy (e.g., Cloudflare deploy hook, Vercel deploy hook).
+2. Create `open-next.config.ts`:
+
+```ts
+import { defineCloudflareConfig } from "@opennextjs/cloudflare";
+export default defineCloudflareConfig();
+```
+
+3. Create `wrangler.jsonc`:
+
+```jsonc
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "my-site",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-04-13",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  }
+}
+```
+
+4. Add scripts to `package.json`:
+
+```json
+{
+  "scripts": {
+    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
+  }
+}
+```
+
+5. Set secrets and deploy:
+
+```bash
+npm run deploy
+npx wrangler secret put NOTION_TOKEN
+npx wrangler secret put NOTION_PORTFOLIO_DB_ID
+npx wrangler secret put NOTION_BLOG_DB_ID
+```
+
+### Other platforms
+
+**Static export (any host):** Add `output: "export"` and `images: { unoptimized: true }` to `next.config.ts`. Output directory is `out`. Works with Cloudflare Pages, Netlify, GitHub Pages, S3, etc.
+
+**Vercel:** Works out of the box. Set Notion env vars in the dashboard.
+
+**Netlify:** Build command `npm run build`, publish directory `.next`.
+
+To auto-rebuild when Notion content changes, set up a webhook that triggers a deploy.
+
+## Contact form (optional)
+
+If your site has a contact form, the simplest email solution is [Resend](https://resend.com) + a Next.js server action. Works on Cloudflare Workers and everywhere else — just one API key.
+
+Add [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) for bot protection. The client widget renders via `useEffect` (explicit mode for React), and the server action validates the token against Cloudflare's siteverify API.
+
+```
+RESEND_API_KEY=re_xxxxx
+TURNSTILE_SECRET=0x4AAA...
+NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAA...
+```
 
 ## Dependencies
 
@@ -278,7 +319,7 @@ To auto-rebuild when Notion content changes, set up a webhook that triggers a de
 | [@notionhq/client](https://github.com/makenotion/notion-sdk-js) | Official Notion API client |
 | [dotenv](https://github.com/motdotla/dotenv) | Loads .env.local / .env files |
 | [tsx](https://github.com/privatenumber/tsx) | Runs TypeScript scripts directly (dev dependency) |
-| [@next/mdx](https://nextjs.org/docs/app/guides/mdx) | Next.js MDX support (in your project) |
+| [@next/mdx](https://nextjs.org/docs/app/guides/mdx) | Next.js MDX support |
 
 ## License
 
