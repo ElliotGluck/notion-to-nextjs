@@ -280,13 +280,14 @@ export default defineCloudflareConfig();
 }
 ```
 
-5. Set secrets and deploy:
+5. Set build-time environment variables and deploy:
+
+Set `NOTION_TOKEN`, `NOTION_PORTFOLIO_DB_ID`, and `NOTION_BLOG_DB_ID` in the Cloudflare dashboard under Workers → Settings → Build → Environment Variables. These are read by the prebuild script during `next build`.
+
+For local development, put them in `.dev.vars` (gitignored by default).
 
 ```bash
 npm run deploy
-npx wrangler secret put NOTION_TOKEN
-npx wrangler secret put NOTION_PORTFOLIO_DB_ID
-npx wrangler secret put NOTION_BLOG_DB_ID
 ```
 
 ### Other platforms
@@ -297,7 +298,7 @@ npx wrangler secret put NOTION_BLOG_DB_ID
 
 **Netlify:** Build command `npm run build`, publish directory `.next`.
 
-To auto-rebuild when Notion content changes, set up a webhook that triggers a deploy.
+To auto-rebuild when Notion content changes, create a Notion automation that sends a webhook to your hosting provider's deploy hook URL when the Status property changes. This makes Notion behave like a live CMS — publish in Notion, site rebuilds automatically.
 
 ## Contact form (optional)
 
